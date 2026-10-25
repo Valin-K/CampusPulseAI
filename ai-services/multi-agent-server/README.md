@@ -107,17 +107,39 @@ replica while enabled (its queue is in-process) and an Azure Files share for his
    reach the agent outputs and human-review controls.
 7. Enter a human reviewer name and approve, correct, or reject. Comments are
    mandatory for correction/rejection. Correction reruns all agents with the feedback.
-8. Open the workflow/coordination evidence link or export it from the terminal.
+8. Select **View workflow and coordination audit evidence (JSON)** to load the
+   complete export inside the assistant panel, or export it from the terminal.
+   The viewer uses the app's authenticated HTTP client, not a new browser tab:
+   navigating directly to the protected API does not attach the session's bearer
+   token and returns 401. An expired/missing session prompts you to sign in again.
+   Evidence is cleared when you select, refresh, or review a workflow so an older
+   export is not shown as the current result.
+
+The evidence viewer works with direct local backend URLs and deployed same-origin
+`/api/` proxies, using the frontend's configured HTTP client. Cloud deployments
+must enable the optional AI profile (`Deploy-Apps.ps1 -EnableAi` or the workflow's
+`enable_ai` input); the default cloud baseline intentionally disables workflows.
+Keep the server internal and retain API authentication; no public evidence URL or
+token in a URL is required.
 
 ## Terminal demonstration
 
 The default caller is Financial Aid and Billing at `http://localhost:8089`.
-Use `-BackendUrl` for another backend. Start and wait for the human-review draft:
+The backend requires a valid CampusPulse Bearer token; the PowerShell caller obtains
+one from the Academic Records `/api/auth/token` endpoint (`http://localhost:5020`
+by default). Supply `-AccountId` and `-Role` if desired; the password is always
+entered through a hidden prompt and is not stored or printed. Use `-SignInUrl` when
+the token endpoint has a different address, and `-BackendUrl` for another caller.
+Start and wait for the human-review draft:
 
 ```powershell
 .\scripts\invoke-multi-agent.ps1 -Mode Start -Task "Summarise the current scholarship catalogue. Do not infer student eligibility." -Wait
 .\scripts\invoke-multi-agent.ps1 -Mode List
 ```
+
+Each invocation signs in again. HTTP 401 on the sign-in URL means the credential
+exchange failed; HTTP 401 on the workflow URL means the resulting token was not
+accepted by that backend (check issuer, audience, signing key, and expiry).
 
 Copy the returned workflow ID and version. Read the draft before deciding:
 
@@ -127,11 +149,13 @@ $id = "<workflow-guid>"
 .\scripts\invoke-multi-agent.ps1 -Mode Review -WorkflowId $id -Decision correct -Reviewer "Tutor" -Comments "Separate published criteria from unverified eligibility." -ExpectedVersion 9 -Wait
 ```
 
-Use the **new returned version** for the next decision; the example version is not
-fixed. Approve or reject:
+Use the **new returned version** for the next decision; the version changes as the
+workflow advances. Fetch the current workflow and pass its version as a PowerShell
+variable (do not type angle-bracket placeholders, which PowerShell parses as operators):
 
 ```powershell
-.\scripts\invoke-multi-agent.ps1 -Mode Review -WorkflowId $id -Decision approve -Reviewer "Tutor" -Comments "Checked the evidence and limitations." -ExpectedVersion <current-version>
+$current = .\scripts\invoke-multi-agent.ps1 -Mode Get -WorkflowId $id | ConvertFrom-Json
+.\scripts\invoke-multi-agent.ps1 -Mode Review -WorkflowId $id -Decision approve -Reviewer "Tutor" -Comments "Checked the evidence and limitations." -ExpectedVersion $current.version
 .\scripts\invoke-multi-agent.ps1 -Mode Export -WorkflowId $id
 ```
 
